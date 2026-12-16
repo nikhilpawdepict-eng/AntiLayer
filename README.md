@@ -24,6 +24,10 @@ python -m src.pipeline
 streamlit run app/Home.py
 ```
 
+On a fresh clone (for example Streamlit Community Cloud) the dashboard bootstraps
+`data/` and runs `python -m src.pipeline` automatically on first load; this takes
+about a minute. No manual steps are required.
+
 Run the automated test suite before pushing any change:
 
 ```bash
@@ -146,7 +150,7 @@ See [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) for the 3-minute live walkthrou
 - **Flow-inferred retention:** `retained_estimate` approximates plausible balance from inflow minus outflow over the trailing `retention_window_hours` (`24h`).
 - **30-day window:** All timestamps are ISO strings in a single 30-day window (IST context).
 - **Scoring & runtime notes:**
-  - `score_normaliser` is set to `0.35` in `config.py` so accounts triggering 2–3 typologies (not all 8 signals simultaneously) reach the `70–100` High band.
+  - `score_normaliser` is set to `0.40` in `config.py` so accounts triggering 2–3 typologies (not all 8 signals simultaneously) reach the `70–100` High band.
   - `src/evaluate.py` uses `sklearn.metrics` with a pure-NumPy fallback if binary `.pyd` extensions are blocked by OS Application Control policies.
 
 ---

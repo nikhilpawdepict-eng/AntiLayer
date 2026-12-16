@@ -233,15 +233,31 @@ def kpi_card(label: str, value: str, sub: str = "") -> str:
 
 
 def check_outputs_ready() -> bool:
-    """Verify ``outputs/scores.csv`` exists, otherwise render helpful empty state."""
-    if not (config.OUTPUTS_DIR / "scores.csv").exists():
-        st.warning(
-            "Pipeline outputs not found in `outputs/`. Run:\n\n"
+    """Verify ``outputs/scores.csv`` exists; on a fresh clone (e.g. Streamlit
+    Community Cloud) generate data and run the pipeline automatically so the
+    dashboard works with no manual steps."""
+    if (config.OUTPUTS_DIR / "scores.csv").exists():
+        return True
+
+    from src.datagen.generate import generate_dataset
+    from src.pipeline import run_pipeline
+
+    progress = st.progress(0, text="Bootstrapping AntiLayer: generating synthetic data...")
+    try:
+        generate_dataset(seed=config.SEED, out_dir=config.DATA_DIR)
+        progress.progress(45, text="Running detection, scoring and evaluation pipeline...")
+        run_pipeline(data_dir=config.DATA_DIR, outputs_dir=config.OUTPUTS_DIR)
+        progress.progress(100, text="Ready.")
+        progress.empty()
+        return True
+    except Exception as exc:  # noqa: BLE001 - surface a friendly dashboard message
+        progress.empty()
+        st.error(
+            f"First-run bootstrap failed: {exc}. Run manually:\n\n"
             "```bash\npython -m src.datagen.generate --seed 42 --out data/\n"
             "python -m src.pipeline\n```"
         )
         return False
-    return True
 
 
 @st.cache_data(show_spinner=False)
