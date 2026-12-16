@@ -1,17 +1,17 @@
 """Evaluation against synthetic ground truth (Spec Section 10; Addendum A).
 
-This is the ONLY backend module permitted to read ``data/labels.csv``.
-
-TODO (Spec 10): Add full detector-by-detector ablation loop and 3-seed
-robustness report once all real detectors are implemented.
+This is the ONLY backend module permitted to read ``data/labels.csv`` and
+``data/fraud_flows.csv``.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 from typing import Any
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 
@@ -65,8 +65,9 @@ except (ImportError, OSError):
         return np.array(precs), np.array(recs), thresholds
 
 import config
-from src.freeze import compute_freeze_metrics
 from src.detectors.base import Detection
+from src.freeze import compute_freeze_metrics
+from src.scoring import score_accounts
 
 
 def _binary_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]:
@@ -85,13 +86,76 @@ def _binary_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]:
     }
 
 
+def compute_ablation(
+    G_agg: nx.DiGraph,
+    accounts_df: pd.DataFrame,
+    txns_df: pd.DataFrame,
+    detections: list[Detection],
+    labels_df: pd.DataFrame,
+    full_f1_med_plus: float,
+    weights: dict[str, float] | None = None,
+    params: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Run leave-one-detector-out scoring ablation and report F1 drop."""
+    w_base = dict(weights or config.WEIGHTS)
+    cfg = params or config.THRESHOLDS
+    det_groups: list[tuple[str, set[str]]] = [
+        ("cycle", {"cycle"}),
+        ("passthrough", {"passthrough"}),
+        ("mule_hub", {"mule_hub", "fan", "fan_in", "fan_out"}),
+        ("layering_path", {"layering_path"}),
+        ("structuring", {"structuring"}),
+        ("community", {"community"}),
+        ("propagation", set()),
+    ]
+    rows: list[dict[str, Any]] = []
+    for label_name, det_names in det_groups:
+        if label_name == "propagation":
+            sub_dets = detections
+            sub_w = dict(w_base)
+            sub_w["propagation"] = 0.0
+        else:
+            sub_dets = [d for d in detections if d.detector not in det_names]
+            sub_w = w_base
+
+        sub_scores, _, _ = score_accounts(
+            G_agg=G_agg,
+            accounts_df=accounts_df,
+            txns_df=txns_df,
+            detections=sub_dets,
+            weights=sub_w,
+            params=cfg,
+        )
+        merged = sub_scores.merge(labels_df, on="account_id", how="inner")
+        yt = merged["is_fraud"].to_numpy(dtype=int)
+        yp_med = merged["band"].isin(["Medium", "High"]).to_numpy(dtype=int)
+        yp_high = (merged["band"] == "High").to_numpy(dtype=int)
+        f1_med = float(f1_score(yt, yp_med, zero_division=0))
+        f1_high = float(f1_score(yt, yp_high, zero_division=0))
+        rows.append(
+            {
+                "disabled_signal": label_name,
+                "f1_med_plus": round(f1_med, 4),
+                "f1_drop_med_plus": round(full_f1_med_plus - f1_med, 4),
+                "f1_high": round(f1_high, 4),
+            }
+        )
+    return rows
+
+
 def evaluate_predictions(
     scores_df: pd.DataFrame,
     txns_df: pd.DataFrame,
     detections: list[Detection],
     labels_path: Path | str | None = None,
+    fraud_flows_path: Path | str | None = None,
+    G_agg: nx.DiGraph | None = None,
+    accounts_df: pd.DataFrame | None = None,
+    weights: dict[str, float] | None = None,
+    params: dict[str, Any] | None = None,
+    include_ablation: bool = True,
 ) -> dict[str, Any]:
-    """Compute account-level, group-level, hard-negative, baseline, and stoppable metrics."""
+    """Compute account-level, group-level, hard-negative, baseline, ablation, and stoppable metrics."""
     lbl_file = Path(labels_path) if labels_path else (config.DATA_DIR / "labels.csv")
     labels_df = pd.read_csv(lbl_file)
     merged = scores_df.merge(labels_df, on="account_id", how="inner")
@@ -100,6 +164,9 @@ def evaluate_predictions(
     y_score = merged["risk_score"].to_numpy(dtype=float) / 100.0
     pred_high = (merged["band"] == "High").to_numpy(dtype=int)
     pred_med_plus = merged["band"].isin(["Medium", "High"]).to_numpy(dtype=int)
+
+    acc_high = _binary_metrics(y_true, pred_high)
+    acc_med_plus = _binary_metrics(y_true, pred_med_plus)
 
     # PR curve
     prec_curve, rec_curve, _ = precision_recall_curve(y_true, y_score)
@@ -176,39 +243,122 @@ def evaluate_predictions(
         dtype=int,
     )
 
-    # Stoppable value at multiple as_of points (Addendum A)
+    # Stoppable fraud value at multiple as_of points (Addendum A + fraud_flows.csv)
+    flows_file = Path(fraud_flows_path) if fraud_flows_path else (lbl_file.parent / "fraud_flows.csv")
+    flows_df = pd.read_csv(flows_file) if flows_file.exists() else pd.DataFrame()
+
     stoppable_curve: list[dict[str, Any]] = []
+    total_true_fraud_value = 0.0
     if not txns_df.empty:
         df_ts = txns_df.copy()
         df_ts["ts_dt"] = pd.to_datetime(df_ts["ts"])
         fraud_ids = set(fraud_rows["account_id"].tolist())
         t_min, t_max = df_ts["ts_dt"].min(), df_ts["ts_dt"].max()
+
+        flow_txns_df = pd.DataFrame()
+        if not flows_df.empty and "txn_id" in flows_df.columns:
+            flow_txns_df = df_ts.merge(flows_df[["txn_id", "group_id"]], on="txn_id", how="inner")
+            total_true_fraud_value = round(float(flow_txns_df["amount"].sum()), 2)
+
         for frac in (0.25, 0.50, 0.75, 0.90, 1.00):
             as_of = t_min + (t_max - t_min) * frac
             scored_at, _ = compute_freeze_metrics(scores_df, df_ts, detections, as_of=as_of)
             fraud_stop = float(scored_at[scored_at["account_id"].isin(fraud_ids)]["stoppable_value"].sum())
+            remaining_true_flow = (
+                float(flow_txns_df[flow_txns_df["ts_dt"] > as_of]["amount"].sum())
+                if not flow_txns_df.empty
+                else 0.0
+            )
             stoppable_curve.append(
                 {
                     "fraction": frac,
                     "as_of": as_of.isoformat(),
                     "fraud_stoppable_estimate": round(fraud_stop, 2),
+                    "true_fraud_remaining_flow": round(remaining_true_flow, 2),
                 }
             )
 
+    ablation_rows: list[dict[str, Any]] = []
+    if include_ablation and G_agg is not None and accounts_df is not None:
+        ablation_rows = compute_ablation(
+            G_agg=G_agg,
+            accounts_df=accounts_df,
+            txns_df=txns_df,
+            detections=detections,
+            labels_df=labels_df,
+            full_f1_med_plus=float(acc_med_plus["f1"]),
+            weights=weights,
+            params=params,
+        )
+
     return {
-        "note": "Synthetic data; results are optimistic and are not production accuracy. Stub detectors active.",
-        "account_level_high": _binary_metrics(y_true, pred_high),
-        "account_level_med_plus": _binary_metrics(y_true, pred_med_plus),
+        "note": "Synthetic data; results are optimistic and are not production accuracy.",
+        "account_level_high": acc_high,
+        "account_level_med_plus": acc_med_plus,
         "per_pattern_recall": per_pattern,
         "group_recalls": group_recalls,
         "ring_level_recall": ring_level_recall,
         "hard_negative_fp": hard_negative_fp,
         "baseline": _binary_metrics(y_true, baseline_preds),
+        "ablation": ablation_rows,
+        "total_true_fraud_flow_value": total_true_fraud_value,
         "pr_curve": {
             "precision": [round(float(x), 4) for x in prec_curve],
             "recall": [round(float(x), 4) for x in rec_curve],
         },
         "stoppable_as_of_curve": stoppable_curve,
+    }
+
+
+def run_seed_robustness(
+    seeds: tuple[int, ...] = (42, 43, 44),
+    tmp_root: Path | None = None,
+) -> dict[str, Any]:
+    """Run generation + detection + scoring across multiple seeds for robustness stats."""
+    import tempfile
+    from src.datagen.generate import generate_dataset
+    from src.detectors.base import run_all_detectors
+    from src.graph_build import build_graphs
+
+    per_seed: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        base_dir = Path(tmp_root) if tmp_root else Path(tmp)
+        for seed in seeds:
+            s_dir = base_dir / f"seed_{seed}"
+            accounts_df, txns_df, _labels_df = generate_dataset(seed=seed, out_dir=s_dir)
+            txns_df["ts_dt"] = pd.to_datetime(txns_df["ts"])
+            _, G_agg, _ = build_graphs(accounts_df, txns_df)
+            G_multi, G_agg, _ = build_graphs(accounts_df, txns_df)
+            dets = run_all_detectors(G_multi, G_agg, accounts_df, txns_df, config.THRESHOLDS)
+            scores_df, _, _ = score_accounts(G_agg, accounts_df, txns_df, dets)
+            m = evaluate_predictions(
+                scores_df,
+                txns_df,
+                dets,
+                labels_path=s_dir / "labels.csv",
+                fraud_flows_path=s_dir / "fraud_flows.csv",
+                include_ablation=False,
+            )
+            per_seed.append(
+                {
+                    "seed": int(seed),
+                    "f1_med_plus": m["account_level_med_plus"]["f1"],
+                    "precision_med_plus": m["account_level_med_plus"]["precision"],
+                    "recall_med_plus": m["account_level_med_plus"]["recall"],
+                    "f1_high": m["account_level_high"]["f1"],
+                    "ring_level_recall": m["ring_level_recall"],
+                }
+            )
+
+    f1_vals = [r["f1_med_plus"] for r in per_seed]
+    ring_vals = [r["ring_level_recall"] for r in per_seed]
+    return {
+        "seeds": list(seeds),
+        "per_seed": per_seed,
+        "f1_med_plus_mean": round(float(np.mean(f1_vals)), 4),
+        "f1_med_plus_min": round(float(np.min(f1_vals)), 4),
+        "f1_med_plus_max": round(float(np.max(f1_vals)), 4),
+        "ring_level_recall_mean": round(float(np.mean(ring_vals)), 4),
     }
 
 
@@ -218,3 +368,22 @@ def save_metrics(metrics: dict[str, Any], path: Path | None = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return target
+
+
+def main() -> None:
+    """Optional CLI to run 3-seed robustness and attach it to outputs/metrics.json."""
+    parser = argparse.ArgumentParser(description="AntiLayer evaluation helpers.")
+    parser.add_argument("--robustness", action="store_true", help="Run 3-seed robustness check")
+    args = parser.parse_args()
+    if args.robustness:
+        rob = run_seed_robustness()
+        metrics_path = config.OUTPUTS_DIR / "metrics.json"
+        if metrics_path.exists():
+            data = json.loads(metrics_path.read_text(encoding="utf-8"))
+            data["seed_robustness"] = rob
+            save_metrics(data, metrics_path)
+        print(json.dumps(rob, indent=2))
+
+
+if __name__ == "__main__":
+    main()

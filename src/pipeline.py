@@ -91,7 +91,18 @@ def run_pipeline(
     metrics: dict[str, Any] = {}
     labels_file = data_path / "labels.csv"
     if labels_file.exists():
-        metrics = evaluate_predictions(scores_df, txns_df, detections, labels_path=labels_file)
+        flows_file = data_path / "fraud_flows.csv"
+        metrics = evaluate_predictions(
+            scores_df,
+            txns_df,
+            detections,
+            labels_path=labels_file,
+            fraud_flows_path=flows_file if flows_file.exists() else None,
+            G_agg=G_agg,
+            accounts_df=accounts_df,
+            weights=w,
+            params=cfg,
+        )
         save_metrics(metrics, out_path / "metrics.json")
 
     logger.info(

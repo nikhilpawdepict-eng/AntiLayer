@@ -1,15 +1,10 @@
 """Synthetic data generator CLI entrypoint (Spec Section 5.4).
 
-CURRENTLY A STUB (Day-1 tiny generator): ~200 accounts and ~3,000 txns.
-
 Usage:
     python -m src.datagen.generate --seed 42 --out data/
 
-Generates ``accounts.csv``, ``transactions.csv``, and ``labels.csv`` matching
-the frozen schemas in Spec Section 4.1-4.3.
-
-TODO (Spec 5.1-5.4): Scale up to ~2,500 accounts and ~60,000 transactions with
-all hard-negative variants and 4 fraud pattern families.
+Generates ``accounts.csv``, ``transactions.csv``, ``labels.csv``, and
+``fraud_flows.csv`` matching the frozen schemas in Spec Section 4.1-4.3.
 """
 
 from __future__ import annotations
@@ -35,7 +30,7 @@ def generate_dataset(
     seed: int = config.SEED,
     out_dir: Path | str = config.DATA_DIR,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Generate synthetic accounts, transactions, and ground-truth labels.
+    """Generate synthetic accounts, transactions, ground-truth labels, and fraud flows.
 
     Args:
         seed: Random seed for full determinism.
@@ -54,11 +49,12 @@ def generate_dataset(
 
     # Reserve slots for fraud accounts so total accounts stays near DATAGEN_CONFIG["n_accounts"]
     reserved_fraud = (
-        int(cfg["n_rings"]) * int(cfg["ring_size"])
-        + int(cfg["n_mule_hubs"]) * (1 + int(cfg["mule_hub_collectors"]))
-        + int(cfg["n_layering_chains"]) * int(cfg["layering_chain_length"])
+        int(cfg["n_rings"]) * 5
+        + int(cfg["n_mule_hubs"]) * 3
+        + int(cfg["n_layering_chains"]) * 6
+        + int(cfg.get("n_structuring", 0)) * 9
     )
-    n_legit = max(20, int(cfg["n_accounts"]) - reserved_fraud)
+    n_legit = max(100, int(cfg["n_accounts"]) - reserved_fraud)
 
     legit_accounts, hard_negatives = generate_legit_accounts(
         rng=rng,
@@ -68,23 +64,25 @@ def generate_dataset(
     )
     accounts_df = pd.DataFrame(legit_accounts)
 
+    # Reserve approximate fraud txn budget so total txns lands near target_txns
+    fraud_txn_budget = 600 if int(cfg["n_accounts"]) >= 1000 else 100
     legit_txns = generate_legit_transactions(
         rng=rng,
         accounts_df=accounts_df,
         hard_negatives=hard_negatives,
         window_start=window_start,
         window_days=window_days,
-        target_txns=int(cfg["target_txns"]) - 100,
+        target_txns=max(200, int(cfg["target_txns"]) - fraud_txn_budget),
     )
 
-    accounts_df, fraud_txns, fraud_labels, planted_patterns = inject_fraud_patterns(
+    accounts_df, fraud_txns, fraud_labels, planted_patterns, fraud_flow_refs = inject_fraud_patterns(
         rng=rng,
         accounts_df=accounts_df,
         window_start=window_start,
         window_days=window_days,
     )
 
-    # Track exact txn_ids for planted stub patterns after combining & sorting
+    # Track fraud txn indices across combine & sort for fraud_flows.csv and compatibility manifest
     for t in legit_txns:
         t["stub_ref"] = None
     for idx, t in enumerate(fraud_txns):
@@ -96,13 +94,29 @@ def generate_dataset(
     txns_df = txns_df.sort_values("ts").reset_index(drop=True)
     txns_df.insert(0, "txn_id", [f"TXN{i + 1:06d}" for i in range(len(txns_df))])
 
-    # Resolve fraud txn indices -> final txn_ids for Day-1 stub manifest
+    # Resolve fraud txn indices -> final txn_ids
     stub_ref_to_id: dict[int, str] = {}
     stub_ref_to_ts: dict[int, str] = {}
+    stub_ref_to_amt: dict[int, float] = {}
     for row in txns_df[txns_df["stub_ref"].notna()].itertuples(index=False):
         ref = int(row.stub_ref)
         stub_ref_to_id[ref] = str(row.txn_id)
         stub_ref_to_ts[ref] = str(row.ts)
+        stub_ref_to_amt[ref] = float(row.amount)
+
+    flow_rows: list[dict[str, Any]] = []
+    for ref_info in fraud_flow_refs:
+        idx = int(ref_info["txn_index"])
+        if idx in stub_ref_to_id:
+            flow_rows.append(
+                {
+                    "txn_id": stub_ref_to_id[idx],
+                    "group_id": str(ref_info["group_id"]),
+                    "pattern": str(ref_info["pattern"]),
+                    "amount": round(stub_ref_to_amt[idx], 2),
+                }
+            )
+    fraud_flows_df = pd.DataFrame(flow_rows, columns=["txn_id", "group_id", "pattern", "amount"])
 
     for pat in planted_patterns:
         indices = pat.pop("txn_indices", [])
@@ -156,6 +170,7 @@ def generate_dataset(
     accounts_df.to_csv(out_path / "accounts.csv", index=False)
     txns_df.to_csv(out_path / "transactions.csv", index=False)
     labels_df.to_csv(out_path / "labels.csv", index=False)
+    fraud_flows_df.to_csv(out_path / "fraud_flows.csv", index=False)
     save_planted_stub(planted_patterns, out_path / ".planted_stub.json")
 
     return accounts_df, txns_df, labels_df

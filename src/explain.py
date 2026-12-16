@@ -3,9 +3,6 @@
 Produces deterministic, template-based explanations with concrete numbers,
 never claiming guilt, and always providing both a suspicious summary and an
 innocent-explanation check.
-
-TODO (Spec 8, Addendum D): Enrich templates for all real detector evidence
-fields (structuring bursts, fan-out intervals, exact counterparty counts).
 """
 
 from __future__ import annotations
@@ -43,19 +40,24 @@ def build_both_sides_explanation(
     """
     susp_parts: list[str] = [f"{band} risk ({risk_score}/100) for {account_id}."]
 
-    by_det = {d.detector: d for d in account_detections}
+    # Keep the highest-strength detection per detector type
+    by_det: dict[str, Detection] = {}
+    for det in sorted(account_detections, key=lambda d: d.strength):
+        by_det[det.detector] = det
+
     if "mule_hub" in by_det:
         ev = by_det["mule_hub"].evidence
         n_send = int(ev.get("unique_senders", peer_row.get("unique_senders", 0)))
+        fwd_pct = round(float(ev.get("forward_ratio", peer_row.get("pass_ratio", 0.0))) * 100.0, 1)
         dwell = ev.get("median_dwell_min", peer_row.get("median_dwell_min", 0))
         susp_parts.append(
-            f"Shows patterns consistent with a mule hub: received funds from {n_send} senders "
-            f"with a median holding time of {dwell} min."
+            f"Shows patterns consistent with a mule hub: received funds from {n_send} unique senders "
+            f"and forwarded {fwd_pct}% onward (median holding time {dwell} min)."
         )
     if "cycle" in by_det:
         ev = by_det["cycle"].evidence
-        c_len = ev.get("cycle_length", len(by_det["cycle"].accounts))
-        laps = ev.get("laps", 1)
+        c_len = int(ev.get("cycle_length", len(by_det["cycle"].accounts)))
+        laps = int(ev.get("laps", 1))
         val = float(ev.get("total_value", 0.0))
         susp_parts.append(
             f"Participates in a {c_len}-account circular flow ({by_det['cycle'].group_id}) "
@@ -63,16 +65,46 @@ def build_both_sides_explanation(
         )
     if "layering_path" in by_det:
         ev = by_det["layering_path"].evidence
-        hops = ev.get("hops", max(1, len(by_det["layering_path"].accounts) - 1))
+        hops = int(ev.get("hops", max(1, len(by_det["layering_path"].accounts) - 1)))
         ret_pct = round(float(ev.get("cumulative_retention", 0.85)) * 100.0, 1)
+        dur = ev.get("duration_min")
+        dur_txt = f" in {dur:.0f} min" if isinstance(dur, (int, float)) else ""
         susp_parts.append(
             f"Linked to a {hops}-hop rapid layering chain ({by_det['layering_path'].group_id}) "
-            f"retaining {ret_pct}% of transferred value."
+            f"retaining {ret_pct}% of value{dur_txt}."
+        )
+    if "structuring" in by_det and len(susp_parts) < 3:
+        ev = by_det["structuring"].evidence
+        cnt = int(ev.get("txn_count", 0))
+        mean_amt = float(ev.get("mean_amount", 0.0))
+        n_rec = int(ev.get("unique_recipients", 0))
+        susp_parts.append(
+            f"Matches structuring pattern ({by_det['structuring'].group_id}): {cnt} near-threshold "
+            f"transfers averaging ₹{mean_amt:,.0f} across {n_rec} recipients."
         )
     if "passthrough" in by_det and len(susp_parts) < 3:
         ev = by_det["passthrough"].evidence
         pr = round(float(ev.get("pass_ratio", 0.9)) * 100.0, 1)
-        susp_parts.append(f"Rapid pass-through ratio of {pr}% observed across short holding windows.")
+        dwell = ev.get("median_dwell_min", peer_row.get("median_dwell_min", 0))
+        susp_parts.append(
+            f"Rapid pass-through of {pr}% observed within a {dwell} min median holding window."
+        )
+    if "fan_in" in by_det and len(susp_parts) < 3:
+        ev = by_det["fan_in"].evidence
+        n_send = int(ev.get("unique_senders", peer_row.get("unique_senders", 0)))
+        susp_parts.append(f"High fan-in of {n_send} unique senders inside a 24h window.")
+    if "fan_out" in by_det and len(susp_parts) < 3:
+        ev = by_det["fan_out"].evidence
+        n_rec = int(ev.get("unique_recipients", peer_row.get("unique_recipients", 0)))
+        susp_parts.append(f"High fan-out to {n_rec} unique recipients inside a 24h window.")
+    if "community" in by_det and len(susp_parts) < 3:
+        ev = by_det["community"].evidence
+        c_size = int(ev.get("size", len(by_det["community"].accounts)))
+        ifr = round(float(ev.get("internal_flow_ratio", 0.0)) * 100.0, 1)
+        susp_parts.append(
+            f"Member of a tight {c_size}-account Louvain cluster ({by_det['community'].group_id}) "
+            f"with {ifr}% internal flow."
+        )
 
     if len(susp_parts) == 1:
         pct_in = float(peer_row.get("pct_unique_senders", 50.0))

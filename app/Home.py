@@ -198,4 +198,10 @@ else:
     view = top10[display_cols].copy()
     view["stoppable_value"] = view["stoppable_value"].map(format_inr)
     view["freeze_priority"] = view["freeze_priority"].map(format_inr)
+    view = view.rename(
+        columns={
+            "stoppable_value": "stoppable_value (est.)",
+            "freeze_priority": "freeze_priority (est.)",
+        }
+    )
     st.dataframe(view, width="stretch", hide_index=True)

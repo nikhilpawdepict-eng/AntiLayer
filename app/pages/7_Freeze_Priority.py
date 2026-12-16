@@ -74,6 +74,12 @@ with col_cases:
         disp_cases = live_cases.copy()
         disp_cases["case_stoppable_value"] = disp_cases["case_stoppable_value"].map(format_inr)
         disp_cases["case_freeze_priority"] = disp_cases["case_freeze_priority"].map(format_inr)
+        disp_cases = disp_cases.rename(
+            columns={
+                "case_stoppable_value": "case_stoppable_value (est.)",
+                "case_freeze_priority": "case_freeze_priority (est.)",
+            }
+        )
         st.dataframe(disp_cases, width="stretch", hide_index=True)
 
 with col_order:
@@ -89,6 +95,12 @@ with col_order:
         ].copy()
         disp_ord["stoppable_value"] = disp_ord["stoppable_value"].map(format_inr)
         disp_ord["freeze_priority"] = disp_ord["freeze_priority"].map(format_inr)
+        disp_ord = disp_ord.rename(
+            columns={
+                "stoppable_value": "stoppable_value (est.)",
+                "freeze_priority": "freeze_priority (est.)",
+            }
+        )
         st.dataframe(disp_ord, width="stretch", hide_index=True)
 
 # Freeze simulation panel (Addendum A)
@@ -130,12 +142,12 @@ sim = simulate_freeze(target_acc, case_members, txns_df, freeze_t)
 
 m1, m2, m3 = st.columns(3)
 m1.metric(
-    "Prevented First-Hop Outflows (Conservative Headline)",
+    "Prevented First-Hop Outflows (Conservative Est.)",
     format_inr(sim["prevented_first_hop"]),
-    help="Direct outflows leaving the frozen account after t.",
+    help="Direct outflows leaving the frozen account after t (synthetic estimate).",
 )
 m2.metric(
-    "Downstream Exposure (Upper Bound)",
+    "Downstream Exposure (Upper Bound Est.)",
     format_inr(sim["downstream_exposure"]),
     help="Upper bound: same money may be counted at several hops along time-respecting paths.",
 )

@@ -26,7 +26,10 @@ from app.ui_helpers import (
 
 setup_page("Account Investigation", icon="🔍")
 st.title("3. Account Investigation")
-st.caption("Single-account deep dive: gauge, both-sides reasoning, peer percentiles, timeline, and 1–2 hop ego-network.")
+st.caption(
+    "Single-account deep dive: gauge, both-sides reasoning, peer percentiles, timeline, and 1–2 hop ego-network. "
+    "Synthetic data only; rupee figures are estimates and flags are leads."
+)
 
 if not check_outputs_ready():
     st.stop()

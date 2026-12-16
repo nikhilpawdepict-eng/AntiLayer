@@ -22,8 +22,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import config  # noqa: E402
-from src.detectors.base import Detection  # noqa: E402
+from src.detectors.base import Detection, run_all_detectors  # noqa: E402
+from src.evaluate import evaluate_predictions  # noqa: E402
+from src.freeze import compute_freeze_metrics  # noqa: E402
 from src.graph_build import build_graphs, load_graph_cache  # noqa: E402
+from src.scoring import score_accounts  # noqa: E402
 
 BAND_COLORS: dict[str, str] = config.BAND_COLORS
 BAND_BG: dict[str, str] = {
@@ -54,6 +57,14 @@ def setup_page(title: str, icon: str = "🛡️") -> None:
         }
         [data-testid="stSidebar"] * {
             color: #E2E8F0;
+        }
+        [data-testid="stSidebar"] input,
+        [data-testid="stSidebar"] [data-baseweb="input"] *,
+        [data-testid="stSidebar"] [data-baseweb="select"] span {
+            color: #0F172A !important;
+        }
+        [data-testid="stSidebar"] [data-baseweb="tag"] span {
+            color: #FFFFFF !important;
         }
         [data-testid="stSidebar"] .stSelectbox label,
         [data-testid="stSidebar"] .stMultiSelect label,
@@ -316,4 +327,57 @@ def load_graphs():
     accounts_df = load_accounts()
     txns_df = load_transactions()
     return build_graphs(accounts_df, txns_df)
+
+
+def rerun_live_pipeline(
+    params: dict[str, Any],
+    weights: dict[str, float],
+    band_cutoffs: dict[str, tuple[int, int]],
+) -> dict[str, Any]:
+    """Re-run detectors, scoring, freeze metrics, and optional evaluation live."""
+    accounts_df = load_accounts()
+    txns_df = load_transactions()
+    if "ts_dt" not in txns_df.columns and not txns_df.empty:
+        txns_df = txns_df.copy()
+        txns_df["ts_dt"] = pd.to_datetime(txns_df["ts"])
+    G_multi, G_agg, _G_und = load_graphs()
+
+    detections = run_all_detectors(G_multi, G_agg, accounts_df, txns_df, params)
+    scores_df, signals_df, peer_df = score_accounts(
+        G_agg=G_agg,
+        accounts_df=accounts_df,
+        txns_df=txns_df,
+        detections=detections,
+        weights=weights,
+        params=params,
+        band_cutoffs=band_cutoffs,
+    )
+    scores_df, cases_df = compute_freeze_metrics(
+        scores_df=scores_df,
+        txns_df=txns_df,
+        detections=detections,
+        retention_window_hours=int(params.get("retention_window_hours", 24)),
+    )
+
+    metrics: dict[str, Any] = {}
+    labels_file = config.DATA_DIR / "labels.csv"
+    if labels_file.exists():
+        flows_file = config.DATA_DIR / "fraud_flows.csv"
+        metrics = evaluate_predictions(
+            scores_df=scores_df,
+            txns_df=txns_df,
+            detections=detections,
+            labels_path=labels_file,
+            fraud_flows_path=flows_file if flows_file.exists() else None,
+            include_ablation=False,
+        )
+
+    return {
+        "scores_df": scores_df,
+        "signals_df": signals_df,
+        "peer_df": peer_df,
+        "cases_df": cases_df,
+        "detections": detections,
+        "metrics": metrics,
+    }
 

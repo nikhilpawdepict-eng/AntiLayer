@@ -70,24 +70,25 @@ Schemas are **frozen** in `PROJECT_SPEC.md` Section 4 and `SPEC_ADDENDUM.md` Sec
 - **`data/accounts.csv`**: `account_id, account_type, created_date, bank, city, kyc_tier, avg_balance`
 - **`data/transactions.csv`**: `txn_id, ts, src, dst, amount, channel, status`
 - **`data/labels.csv`** *(ground truth; read ONLY by `src/evaluate.py` and `app/pages/6_Evaluation.py`)*: `account_id, is_fraud, pattern, group_id`
+- **`data/fraud_flows.csv`** *(read ONLY by `src/evaluate.py` for stoppable-value-over-time ground truth)*: `txn_id, group_id, pattern, amount`
 
-**Current skeleton generator (`src/datagen/`):** Generates ~200 accounts and ~3,000 transactions over a 30-day window (`SEED = 42`), including 1 circular ring (`RING_01`), 1 mule hub (`HUB_01`), 1 layering chain (`CHAIN_01`), 1 busy merchant (`HN_MERCH_01`), and 1 salary employer (`HN_SAL_01`).
-
-> **TODO (Spec Section 5):** Scale generator to ~2,500 accounts and ~60,000 transactions with 5 rings, 4 hubs, 6 chains, 4 structuring cases, overlapping memberships, and friend bill-splitting / family / large-one-off hard negatives.
+**Full synthetic dataset (`src/datagen/`):** Generates ~2,500 accounts (`2,501` at `SEED = 42`) and ~60,000 transactions (`59,889` at `SEED = 42`) over a 30-day window (`2026-11-15` to `2026-12-15`), including:
+- **Fraud typologies:** 5 circular rings (`RING_01`..`RING_05`), 4 mule hubs (`HUB_01`..`HUB_04`), 6 layering chains (`CHAIN_01`..`CHAIN_06`, with fork-and-remerge and deliberate overlap between `HUB_01` and `CHAIN_01`), and 4 structuring cases (`STRUCT_01`..`STRUCT_04`), mixed with ~4% legitimate background noise transactions.
+- **Hard negatives (`is_fraud = 0`):** busy merchants (240–560 unique payers, low pass-through), salary employers (fixed-date payroll fan-out), friend bill-splitting (small multi-day cycles), family transfers (repeated fixed-amount transfers), and large legitimate one-offs.
 
 ---
 
 ## 5. Detectors
 
-All detectors implement `detect(G_multi, G_agg, accounts_df, txns_df, params) -> list[Detection]` in `src/detectors/` and auto-register via `src/detectors/base.py`. *(Currently running Day-1 STUB implementations backed by `src/datagen/stub_helper.py` — see STUB list below.)*
+All detectors implement `detect(G_multi, G_agg, accounts_df, txns_df, params) -> list[Detection]` in `src/detectors/` and auto-register via `src/detectors/base.py`, populating `evidence["first_flag_ts"]` for Money Replay.
 
-- **Circular transactions (`cycles.py`):** **TODO (Spec 7.1)** — Enumerate simple cycles of length 3–6 (`cycle_max_enumerated = 5000`), verify time-respecting traversal within `cycle_window_hours = 48` and amount similarity `cycle_amount_ratio = 0.80`, and down-weight small flows (`< ₹1,000`).
-- **Pass-through / rapid movement (`passthrough.py`):** **TODO (Spec 7.2)** — Compute FIFO inflow-to-outflow matching (`pass_ratio >= 0.85`, `dwell_minutes <= 60`, `min_inflow_events = 3`, `min_total_inflow = ₹10,000`), boosting new accounts (`< 30` days).
-- **Fan-in / fan-out / mule hub (`fan.py`):** **TODO (Spec 7.3)** — Flag `>= 10` unique senders or recipients in `fan_window_hours = 24` combined with rapid pass-through, damped by merchant low-forward and salary regularity guards.
-- **Multi-hop layering (`paths.py`):** **TODO (Spec 7.4)** — Time-respecting DFS/BFS from source-like accounts up to `max_hops = 7` (`hop_window_minutes = 60`, per-hop retention `0.85–1.00`, cumulative retention `>= 0.60`, length `>= 4`).
-- **Structuring (`structuring.py`):** **TODO (Spec 7.5)** — Group transfers per source within `struct_window_hours = 48` for `>= 6` transactions in `[0.9 * ₹50,000, ₹50,000)` with low variance and optional consolidation leg.
-- **Louvain communities (`communities.py`):** **TODO (Spec 7.6)** — Run `nx.community.louvain_communities` on `G_und` (`weight="total_amount"`, `seed=SEED`) and score communities of size `3–60`.
-- **Risk propagation (`propagation.py`):** **TODO (Spec 7.7)** — Iterative flow-weighted propagation from seeds (`>= 0.60`) with `prop_decay = 0.50`, `prop_max_hops = 2`, 5 iterations, `prop_cap = 0.30`, and merchant/salary guards.
+- **Circular transactions (`cycles.py`):** Enumerates time- and amount-compatible simple cycles of length 3–6 (`cycle_max_enumerated = 5000`), verifies time-respecting traversal within `cycle_window_hours = 48` and amount similarity `cycle_amount_ratio = 0.80`, and filters out small flows (`< ₹1,000` per hop).
+- **Pass-through / rapid movement (`passthrough.py`):** Computes FIFO inflow-to-outflow matching (`pass_ratio >= 0.85`, `dwell_minutes <= 60`, `min_inflow_events = 3`, `min_total_inflow = ₹10,000`), boosting new accounts (`< 30` days) and guarding low-forward merchants and salary employers.
+- **Fan-in / fan-out / mule hub (`fan.py`):** Flags `>= 10` unique senders or recipients in `fan_window_hours = 24` combined with rapid pass-through (`mule_hub`), damped using peer percentiles within `account_type` for low-forward merchants and regular salary employers.
+- **Multi-hop layering (`paths.py`):** Runs time-respecting DFS from source-like accounts up to `max_hops = 7` (`hop_window_minutes = 60`, per-hop retention `0.85–1.00`, cumulative retention `>= 0.60`, `min_path_hops = 4`) and deduplicates overlapping bursts/forks.
+- **Structuring (`structuring.py`):** Groups outgoing transfers per source within `struct_window_hours = 48` for `>= 6` transactions in `[0.9 * ₹50,000, ₹50,000)` with low variance (`CV <= 0.15`) and optional second-leg consolidation.
+- **Louvain communities (`communities.py`):** Runs `nx.community.louvain_communities` on `G_und` (`weight="total_amount"`, `seed=SEED`) and scores communities of size `3–60` (ignoring giant components) by internal-flow ratio, density, mean pass-through, and new-account share.
+- **Risk propagation (`propagation.py`):** Iterative flow-weighted propagation from seeds (`>= 0.60`) with `prop_decay = 0.50`, `prop_max_hops = 2`, 5 iterations, `prop_cap = 0.30`, and merchant/salary guards.
 
 ---
 
@@ -116,16 +117,22 @@ Weights live in `config.py` (Addendum Section E, summing to `1.00`):
 
 ## 7. Evaluation results
 
-> **TODO (Spec Section 10):** Populate this table from `app/pages/6_Evaluation.py` after real detectors and the full 2,500-account dataset are completed. Current `outputs/metrics.json` reflects Day-1 stub detections only and must not be quoted as detector accuracy.
+> **Synthetic Data Notice:** Results below are computed by `src/evaluate.py` on the self-generated synthetic 2,501-account / 59,889-transaction dataset (`SEED = 42`). They are optimistic by construction and do not represent production accuracy.
 
 | Metric | Value (High only) | Value (Medium+) |
 |---|---|---|
-| Precision | TODO | TODO |
-| Recall | TODO | TODO |
-| F1 | TODO | TODO |
-| Ring-level recall (≥70% members) | — | TODO |
-| Busy-merchant FP rate | TODO | TODO |
-| Salary-account FP rate | TODO | TODO |
+| Precision | 1.0000 | 0.9160 |
+| Recall | 0.5182 | 0.9909 |
+| F1 | 0.6826 | 0.9520 |
+| Ring/group-level recall (≥70% members) | — | 1.0000 (19/19 groups) |
+| Busy-merchant FP rate | 0.0000 (0/4) | 0.0000 (0/4) |
+| Salary-account FP rate | 0.0000 (0/15) | 0.0000 (0/15) |
+| Bill-splitting / One-off FP rate | 0.0000 | 0.0000 |
+| Family-transfer FP rate | 0.0000 (0/28) | 0.2500 (7/28) |
+| Naive baseline F1 (`>15 txns/day` or `>₹50k`) | — | 0.3681 (P=0.2638, FP=187) |
+| 3-seed robustness (`seeds 42, 43, 44` Med+ F1) | — | Mean 0.9578 (0.9437–0.9778) |
+
+See [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) for the 3-minute live walkthrough and `docs/screenshots/` for dashboard captures.
 
 ---
 
@@ -138,10 +145,9 @@ Weights live in `config.py` (Addendum Section E, summing to `1.00`):
 - **Successful transactions only:** Only `status == "success"` transactions are modelled; no device, IP, geolocation, or KYC-document signals exist.
 - **Flow-inferred retention:** `retained_estimate` approximates plausible balance from inflow minus outflow over the trailing `retention_window_hours` (`24h`).
 - **30-day window:** All timestamps are ISO strings in a single 30-day window (IST context).
-- **Day-1 skeleton assumptions:**
-  - `score_normaliser` is set to `0.40` in `config.py` so accounts triggering 2–3 typologies (not all 8 signals simultaneously) reach the `70–100` High band.
+- **Scoring & runtime notes:**
+  - `score_normaliser` is set to `0.35` in `config.py` so accounts triggering 2–3 typologies (not all 8 signals simultaneously) reach the `70–100` High band.
   - `src/evaluate.py` uses `sklearn.metrics` with a pure-NumPy fallback if binary `.pyd` extensions are blocked by OS Application Control policies.
-  - Day-1 stub detectors read planted structure from `data/.planted_stub.json` via `src/datagen/stub_helper.py` so `labels.csv` is never touched outside `evaluate.py` and `6_Evaluation.py`.
 
 ---
 

@@ -4,8 +4,6 @@ Constructs:
 - ``G_multi``: ``nx.MultiDiGraph`` with one edge per transaction.
 - ``G_agg``: ``nx.DiGraph`` aggregated per ``(src, dst)`` pair.
 - ``G_und``: undirected weighted projection for community detection.
-
-TODO (Spec 6): Add incremental updates and benchmark caching on 60k-txn dataset.
 """
 
 from __future__ import annotations

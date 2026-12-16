@@ -49,15 +49,20 @@ def compute_account_features(
     out_times = df.groupby("src")["ts_dt"].apply(list).to_dict()
     default_dwell = float(window_days * 24 * 60)
 
+    in_dict = in_grp.to_dict("index")
+    out_dict = out_grp.to_dict("index")
+
     rows: list[dict[str, Any]] = []
     for row in accounts_df.itertuples(index=False):
         acc_id = str(row.account_id)
-        in_c = int(in_grp.loc[acc_id, "in_count"]) if acc_id in in_grp.index else 0
-        out_c = int(out_grp.loc[acc_id, "out_count"]) if acc_id in out_grp.index else 0
-        in_amt = float(in_grp.loc[acc_id, "in_amount"]) if acc_id in in_grp.index else 0.0
-        out_amt = float(out_grp.loc[acc_id, "out_amount"]) if acc_id in out_grp.index else 0.0
-        u_send = int(in_grp.loc[acc_id, "unique_senders"]) if acc_id in in_grp.index else 0
-        u_recv = int(out_grp.loc[acc_id, "unique_recipients"]) if acc_id in out_grp.index else 0
+        in_info = in_dict.get(acc_id, {})
+        out_info = out_dict.get(acc_id, {})
+        in_c = int(in_info.get("in_count", 0))
+        out_c = int(out_info.get("out_count", 0))
+        in_amt = float(in_info.get("in_amount", 0.0))
+        out_amt = float(out_info.get("out_amount", 0.0))
+        u_send = int(in_info.get("unique_senders", 0))
+        u_recv = int(out_info.get("unique_recipients", 0))
 
         pass_ratio = min(out_amt / in_amt, 2.0) if in_amt > 0 else 0.0
         total_txns = in_c + out_c

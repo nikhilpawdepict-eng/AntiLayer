@@ -3,9 +3,6 @@
 Combines detector strengths, community risk, propagated risk, and peer anomaly
 into a 0-100 risk score, Low/Medium/High band, and both-sides explanations.
 Never reads ground-truth files.
-
-TODO (Spec 8): Refine normaliser and merchant/salary dampeners on full 60k-txn
-dataset once all real detectors are wired up.
 """
 
 from __future__ import annotations

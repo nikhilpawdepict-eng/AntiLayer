@@ -93,6 +93,9 @@ net = Network(
     cdn_resources="in_line",
 )
 net.barnes_hut(gravity=-3500, central_gravity=0.35, spring_length=130)
+net.set_options(
+    '{"physics": {"stabilization": {"enabled": true, "iterations": 80}}, "interaction": {"hover": true}}'
+)
 
 for node in sub_g.nodes():
     info = score_map.get(node, {})

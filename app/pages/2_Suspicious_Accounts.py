@@ -16,7 +16,10 @@ from app.ui_helpers import (
 
 setup_page("Suspicious Accounts", icon="📋")
 st.title("2. Suspicious Accounts")
-st.caption("Sortable, searchable account risk register with both-sides explanations and CSV export.")
+st.caption(
+    "Sortable, searchable account risk register with both-sides explanations and CSV export. "
+    "Synthetic data only; rupee values are flow-based estimates and flags are investigative leads."
+)
 
 if not check_outputs_ready():
     st.stop()
@@ -63,6 +66,12 @@ display = filtered[
 ].copy()
 display["stoppable_value"] = display["stoppable_value"].map(format_inr)
 display["freeze_priority"] = display["freeze_priority"].map(format_inr)
+display = display.rename(
+    columns={
+        "stoppable_value": "stoppable_value (est.)",
+        "freeze_priority": "freeze_priority (est.)",
+    }
+)
 
 st.dataframe(display, width="stretch", hide_index=True, height=480)
 
