@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_csvs(data_dir: Path | str = config.DATA_DIR) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load ``accounts.csv`` and ``transactions.csv`` (never ``labels.csv``)."""
+    """Load ``accounts.csv`` and ``transactions.csv`` (never ground-truth files)."""
     base = Path(data_dir)
     accounts_df = pd.read_csv(base / "accounts.csv")
     txns_df = pd.read_csv(base / "transactions.csv")

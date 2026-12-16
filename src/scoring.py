@@ -1,7 +1,7 @@
 """Account risk scoring engine (Spec Section 8; SPEC_ADDENDUM.md Section E).
 
 Combines detector strengths, community risk, propagated risk, and peer anomaly
-Into a 0-100 risk score, Low/Medium/High band, and both-sides explanations.
+into a 0-100 risk score, Low/Medium/High band, and both-sides explanations.
 Never reads ground-truth files.
 
 TODO (Spec 8): Refine normaliser and merchant/salary dampeners on full 60k-txn
@@ -108,6 +108,8 @@ def score_accounts(
     normaliser = float(cfg.get("score_normaliser", 0.40))
     corrob_cap = int(cfg.get("corroboration_cap", 49))
     strong_thresh = float(cfg.get("corroboration_strong_threshold", 0.90))
+    sig_min = float(cfg.get("corroboration_signal_min", 0.25))
+    top_sig_min = float(cfg.get("top_signal_display_min", 0.05))
     damp_max = float(cfg.get("legit_dampener_max", 0.40))
 
     score_rows: list[dict[str, Any]] = []
@@ -129,7 +131,7 @@ def score_accounts(
         active_sigs = [
             sigs[k]
             for k in ("cycle", "passthrough", "mule_hub", "layering_path", "structuring", "community")
-            if sigs[k] > 0.25
+            if sigs[k] > sig_min
         ]
         max_direct = max([sigs[k] for k in direct_keys], default=0.0)
         if len(active_sigs) <= 1 and max_direct < strong_thresh:
@@ -150,7 +152,7 @@ def score_accounts(
         band = assign_band(score, cutoffs)
 
         ranked_sigs = sorted(
-            ((k, sigs[k]) for k in SIGNAL_KEYS if sigs[k] > 0.05),
+            ((k, sigs[k]) for k in SIGNAL_KEYS if sigs[k] > top_sig_min),
             key=lambda kv: kv[1],
             reverse=True,
         )

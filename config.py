@@ -86,6 +86,8 @@ THRESHOLDS: dict[str, float | int] = {
     "corroboration_cap": 49,
     "corroboration_strong_threshold": 0.90,
     "corroboration_weak_cutoff": 0.60,
+    "corroboration_signal_min": 0.25,
+    "top_signal_display_min": 0.05,
     "legit_dampener_max": 0.40,
     # Freeze Priority (Addendum A)
     "retention_window_hours": 24,

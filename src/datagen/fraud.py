@@ -1,6 +1,7 @@
 """Fraud pattern injectors for synthetic UPI-style transactions (Spec Section 5.3).
 
-Tiny skeleton injects: 1 circular ring, 1 mule hub, and 1 layering chain.
+CURRENTLY A STUB (Day-1 tiny generator): injects 1 circular ring, 1 mule hub,
+and 1 layering chain, and records planted metadata for Day-1 stub detectors.
 TODO (Spec 5.3): Expand to full counts (5 rings, 4 hubs, 6 chains, 4 structuring
 cases) plus overlapping hub/chain memberships and noise injection.
 """

@@ -1,5 +1,7 @@
 """Legitimate behaviour and hard-negative generators (Spec Section 5.1, 5.2).
 
+CURRENTLY A STUB (Day-1 tiny generator): ~188 legit accounts + 2 hard negatives.
+
 TODO (Spec 5.1, 5.2): Expand to full scale (~2,500 accounts, ~60,000 txns)
 including friend bill-splitting, family transfers, and large legitimate one-offs.
 """

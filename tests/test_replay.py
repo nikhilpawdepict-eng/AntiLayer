@@ -36,3 +36,21 @@ def test_replay_frames_count_and_last_frame_complete() -> None:
     assert replay["frames"][0]["alert_triggered"] is False
     assert replay["frames"][1]["alert_triggered"] is True
 
+
+def test_replay_unknown_case_and_max_nodes_cap() -> None:
+    """Unknown case returns empty frames safely and max_nodes caps node positions."""
+    txns_df = pd.DataFrame(
+        [{"txn_id": f"T{i}", "ts": f"2026-12-01T10:{i:02d}:00", "src": f"A{i}", "dst": f"A{i+1}", "amount": 1000.0, "channel": "UPI_P2P"} for i in range(10)]
+    )
+    det = Detection(
+        detector="layering_path",
+        accounts=[f"A{i}" for i in range(11)],
+        strength=0.9,
+        group_id="CHAIN_CAP",
+        txn_ids=[f"T{i}" for i in range(10)],
+    )
+    empty_res = build_replay_frames("MISSING", [det], txns_df, pd.DataFrame())
+    assert empty_res["frames"] == []
+
+    capped = build_replay_frames("CHAIN_CAP", [det], txns_df, pd.DataFrame(), max_nodes=5)
+    assert len(capped["positions"]) <= 5

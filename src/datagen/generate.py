@@ -1,5 +1,7 @@
 """Synthetic data generator CLI entrypoint (Spec Section 5.4).
 
+CURRENTLY A STUB (Day-1 tiny generator): ~200 accounts and ~3,000 txns.
+
 Usage:
     python -m src.datagen.generate --seed 42 --out data/
 

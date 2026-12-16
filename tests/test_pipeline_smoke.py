@@ -8,18 +8,16 @@ import pandas as pd
 
 import config
 from src.datagen.generate import generate_dataset
-from src.datagen.stub_helper import STUB_MANIFEST_PATH
 from src.pipeline import SCORES_COLUMNS, run_pipeline
 
 
 def test_pipeline_smoke(tmp_path, monkeypatch) -> None:
-    """Generate tiny dataset, run full pipeline, and verify all outputs and schemas."""
+    """Generate tiny dataset, run pipeline, and verify schemas, fraud flags, and hard negatives."""
     data_dir = tmp_path / "data"
     out_dir = tmp_path / "outputs"
 
-    generate_dataset(seed=config.SEED, out_dir=data_dir)
+    _acc_df, _txns_df, labels_df = generate_dataset(seed=config.SEED, out_dir=data_dir)
     monkeypatch.setattr("src.datagen.stub_helper.STUB_MANIFEST_PATH", data_dir / ".planted_stub.json")
-    _ = STUB_MANIFEST_PATH  # keep import explicit
 
     summary = run_pipeline(data_dir=data_dir, outputs_dir=out_dir)
 
@@ -43,10 +41,16 @@ def test_pipeline_smoke(tmp_path, monkeypatch) -> None:
     assert (scores_df["explanation_suspicious"].str.len() > 0).all()
     assert (scores_df["explanation_innocent"].str.len() > 0).all()
 
+    # Verify planted fraud is flagged (Medium/High) while hard negatives remain Low
+    merged = scores_df.merge(labels_df, on="account_id")
+    fraud_rows = merged[merged["is_fraud"] == 1]
+    assert fraud_rows["band"].isin(["Medium", "High"]).all()
+    hn_rows = merged[merged["pattern"].str.startswith("hard_negative")]
+    assert (hn_rows["band"] == "Low").all()
+
     detections = json.loads(detections_path.read_text(encoding="utf-8"))
     assert isinstance(detections, list) and len(detections) >= 3
 
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert "account_level_med_plus" in metrics
     assert "hard_negative_fp" in metrics
-

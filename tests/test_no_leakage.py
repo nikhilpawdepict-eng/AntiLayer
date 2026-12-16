@@ -8,8 +8,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_no_labels_reference_in_detectors_or_scoring() -> None:
-    """Detectors, scoring, explain, peers, freeze, and replay must never reference 'labels'."""
+    """Detectors, scoring, graph_build, explain, peers, freeze, and replay must never reference 'labels'."""
     protected_files = list((REPO_ROOT / "src" / "detectors").glob("*.py")) + [
+        REPO_ROOT / "src" / "graph_build.py",
         REPO_ROOT / "src" / "scoring.py",
         REPO_ROOT / "src" / "explain.py",
         REPO_ROOT / "src" / "peers.py",
@@ -23,4 +24,3 @@ def test_no_labels_reference_in_detectors_or_scoring() -> None:
             offenders.append(str(path.relative_to(REPO_ROOT)))
 
     assert not offenders, f"Found forbidden 'labels' reference in: {offenders}"
-

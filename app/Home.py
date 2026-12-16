@@ -6,8 +6,8 @@ Run with:
 
 from __future__ import annotations
 
-import plotly.express as px
 import pandas as pd
+import plotly.express as px
 import streamlit as st
 
 import config
@@ -106,7 +106,7 @@ c5.markdown(
 
 st.markdown("<br>", unsafe_allow_html=True)
 
-# Charts Row
+# Charts Row 1
 col_left, col_right = st.columns(2)
 
 with col_left:
@@ -125,7 +125,7 @@ with col_left:
         )
         fig_hist.update_layout(
             margin=dict(l=10, r=10, t=20, b=10),
-            height=320,
+            height=300,
             legend_title="Band",
             bargap=0.08,
         )
@@ -151,8 +151,33 @@ with col_right:
             color_discrete_sequence=["#0F4C81"],
             labels={"detector": "Detector", "accounts": "Unique Accounts Flagged"},
         )
-        fig_det.update_layout(margin=dict(l=10, r=10, t=20, b=10), height=320)
+        fig_det.update_layout(margin=dict(l=10, r=10, t=20, b=10), height=300)
         st.plotly_chart(fig_det, width="stretch")
+
+# Chart Row 2: Suspicious value over time (Spec Section 9)
+st.subheader("Suspicious Value Over Time (Estimate)")
+flagged_ids = set(filtered_scores[filtered_scores["band"].isin(["Medium", "High"])]["account_id"].tolist())
+if txns_df.empty or not flagged_ids:
+    st.info("No flagged-account transactions in the active filter view.")
+else:
+    sus_txns = txns_df[txns_df["src"].isin(flagged_ids) | txns_df["dst"].isin(flagged_ids)].copy()
+    sus_txns["date"] = pd.to_datetime(sus_txns["ts"]).dt.date
+    dr = filters.get("date_range")
+    if isinstance(dr, (list, tuple)) and len(dr) == 2:
+        sus_txns = sus_txns[(sus_txns["date"] >= dr[0]) & (sus_txns["date"] <= dr[1])]
+    if sus_txns.empty:
+        st.info("No suspicious transactions within the selected date window.")
+    else:
+        daily = sus_txns.groupby("date")["amount"].sum().reset_index(name="suspicious_value")
+        fig_time = px.area(
+            daily,
+            x="date",
+            y="suspicious_value",
+            color_discrete_sequence=["#DC2626"],
+            labels={"date": "Date", "suspicious_value": "Suspicious Flow Volume (INR est.)"},
+        )
+        fig_time.update_layout(margin=dict(l=10, r=10, t=15, b=10), height=260)
+        st.plotly_chart(fig_time, width="stretch")
 
 # Top 10 riskiest accounts
 st.subheader("Top 10 Riskiest Accounts")
@@ -174,4 +199,3 @@ else:
     view["stoppable_value"] = view["stoppable_value"].map(format_inr)
     view["freeze_priority"] = view["freeze_priority"].map(format_inr)
     st.dataframe(view, width="stretch", hide_index=True)
-

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 import networkx as nx
 import pandas as pd
 import plotly.express as px
@@ -28,7 +26,7 @@ from app.ui_helpers import (
 
 setup_page("Account Investigation", icon="🔍")
 st.title("3. Account Investigation")
-st.caption("Single-account deep dive: gauge, both-sides reasoning, peer percentiles, timeline, and ego-network.")
+st.caption("Single-account deep dive: gauge, both-sides reasoning, peer percentiles, timeline, and 1–2 hop ego-network.")
 
 if not check_outputs_ready():
     st.stop()
@@ -44,7 +42,8 @@ _G_multi, G_agg, _G_und = load_graphs()
 render_sidebar_filters(scores_df, txns_df)
 
 account_ids = scores_df["account_id"].tolist()
-default_idx = 0
+preselected = st.session_state.get("investigate_account") or st.query_params.get("account")
+default_idx = account_ids.index(preselected) if preselected in account_ids else 0
 selected_acc = st.selectbox("Select Account to Investigate", account_ids, index=default_idx)
 
 row = scores_df[scores_df["account_id"] == selected_acc].iloc[0]
@@ -166,7 +165,7 @@ with c_peer:
         st.dataframe(peer_table, width="stretch", hide_index=True, height=260)
         st.caption(f"Overall peer deviation score: **{pr['peer_deviation']:.2f}** (0 = typical for {acc_type}, 1 = extreme outlier).")
 
-# Row 3: In/Out Timeline + Ego Network
+# Row 3: In/Out Timeline + 1-2 Hop Ego Network
 c_time, c_ego = st.columns(2)
 
 with c_time:
@@ -195,13 +194,13 @@ with c_time:
         st.plotly_chart(fig_tl, width="stretch")
 
 with c_ego:
-    st.subheader("1-Hop Ego Network")
+    st.subheader("Ego Network (1–2 Hops)")
     if selected_acc not in G_agg:
         st.info("Account not present in graph.")
     else:
-        ego_nodes = [selected_acc] + sorted(
-            set(G_agg.successors(selected_acc)) | set(G_agg.predecessors(selected_acc))
-        )[:29]
+        radius = st.radio("Ego radius", options=[1, 2], horizontal=True, index=0)
+        ego_g = nx.ego_graph(G_agg.to_undirected(), selected_acc, radius=radius)
+        ego_nodes = [selected_acc] + [n for n in sorted(ego_g.nodes()) if n != selected_acc][:39]
         sub = G_agg.subgraph(ego_nodes)
         pos = nx.spring_layout(sub, seed=42)
         score_map = scores_df.set_index("account_id")["band"].to_dict()
@@ -233,7 +232,7 @@ with c_ego:
             )
         )
         fig_ego.update_layout(
-            height=330,
+            height=300,
             margin=dict(l=10, r=10, t=10, b=10),
             showlegend=False,
             xaxis=dict(visible=False),
@@ -279,4 +278,3 @@ with c_det:
             ]
         )
         st.dataframe(det_tbl, width="stretch", hide_index=True)
-

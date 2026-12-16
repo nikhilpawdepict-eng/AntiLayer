@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import config
 from src.detectors.base import Detection
 
 
@@ -91,7 +92,8 @@ def build_both_sides_explanation(
 
     # Innocent-side check (Addendum D)
     pass_ratio = float(peer_row.get("pass_ratio", 0.0))
-    if account_type == "merchant" and pass_ratio < 0.30:
+    merch_cap = float(config.THRESHOLDS["merchant_forward_cap"])
+    if account_type == "merchant" and pass_ratio < merch_cap:
         explanation_innocent = (
             f"Why it could still be innocent: Account is a declared merchant with low onward "
             f"forwarding ({pass_ratio:.0%}), typical of retail collections."
@@ -116,4 +118,3 @@ def build_both_sides_explanation(
 
     joined = f"{explanation_suspicious} {explanation_innocent}"
     return explanation_suspicious, explanation_innocent, joined
-

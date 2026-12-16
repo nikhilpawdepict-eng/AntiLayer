@@ -59,11 +59,15 @@ for tab, (label, det_key) in zip(tabs, tab_map.items()):
                 dur_hrs = 0.0
 
             with st.container(border=True):
-                h1, h2, h3, h4 = st.columns(4)
+                h1, h2, h3, h4, h5 = st.columns([1.2, 1.1, 1.1, 1.1, 1.1])
                 h1.markdown(f"### `{det.group_id}`")
                 h2.metric("Total Flow (est.)", format_inr(total_val))
                 h3.metric("Stoppable Value (est.)", format_inr(case_stop))
                 h4.metric("Strength / Duration", f"{det.strength:.2f} · {dur_hrs}h")
+                primary_acc = det.accounts[0] if det.accounts else ""
+                if primary_acc and h5.button("Open in Investigation", key=f"inv_{det.group_id}"):
+                    st.session_state["investigate_account"] = primary_acc
+                    st.switch_page("pages/3_Account_Investigation.py")
 
                 st.write("**Members:** " + ", ".join(f"`{a}` ({band_map.get(a, 'Low')})" for a in det.accounts))
 
@@ -102,4 +106,3 @@ for tab, (label, det_key) in zip(tabs, tab_map.items()):
                         yaxis=dict(visible=False),
                     )
                     st.plotly_chart(fig, width="stretch")
-
