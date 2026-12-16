@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Generated data and outputs (regenerated via CLI)
+data/*.csv
+outputs/*.csv
+outputs/*.json
+outputs/*.pkl
+outputs/*.html
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+

@@ -1,0 +1,113 @@
+[
+  {
+    "detector": "cycle",
+    "group_id": "RING_01",
+    "accounts": [
+      "ACC00189",
+      "ACC00190",
+      "ACC00191",
+      "ACC00192"
+    ],
+    "strength": 0.91,
+    "evidence": {
+      "cycle_length": 4,
+      "laps": 3,
+      "total_value": 473498.66
+    },
+    "txn_ids": [
+      "TXN002501",
+      "TXN002506",
+      "TXN002519",
+      "TXN002524",
+      "TXN002533",
+      "TXN002539",
+      "TXN002548",
+      "TXN002560",
+      "TXN002568",
+      "TXN002572",
+      "TXN002576",
+      "TXN002587"
+    ],
+    "first_flag_ts": "2026-12-10T22:15:00"
+  },
+  {
+    "detector": "mule_hub",
+    "group_id": "HUB_01",
+    "accounts": [
+      "ACC00193",
+      "ACC00194",
+      "ACC00195"
+    ],
+    "hub_account": "ACC00193",
+    "collector_accounts": [
+      "ACC00194",
+      "ACC00195"
+    ],
+    "sender_count": 12,
+    "strength": 0.93,
+    "evidence": {
+      "unique_senders": 12,
+      "total_inflow": 142303.26,
+      "median_dwell_min": 16
+    },
+    "txn_ids": [
+      "TXN002838",
+      "TXN002841",
+      "TXN002843",
+      "TXN002844",
+      "TXN002848",
+      "TXN002851",
+      "TXN002855",
+      "TXN002857",
+      "TXN002858",
+      "TXN002861",
+      "TXN002864",
+      "TXN002865",
+      "TXN002867",
+      "TXN002868",
+      "TXN002869",
+      "TXN002872",
+      "TXN002874",
+      "TXN002875",
+      "TXN002877",
+      "TXN002879",
+      "TXN002883",
+      "TXN002884"
+    ],
+    "first_flag_ts": "2026-12-14T08:07:00"
+  },
+  {
+    "detector": "layering_path",
+    "group_id": "CHAIN_01",
+    "accounts": [
+      "ACC00196",
+      "ACC00197",
+      "ACC00198",
+      "ACC00199",
+      "ACC00200"
+    ],
+    "strength": 0.89,
+    "evidence": {
+      "hops": 4,
+      "path": [
+        "ACC00196",
+        "ACC00197",
+        "ACC00198",
+        "ACC00199",
+        "ACC00200"
+      ],
+      "cumulative_retention": 0.84
+    },
+    "txn_ids": [
+      "TXN002641",
+      "TXN002644",
+      "TXN002645",
+      "TXN002647",
+      "TXN002893",
+      "TXN002894",
+      "TXN002895",
+      "TXN002899"
+    ],
+    "first_flag_ts": "2026-12-12T00:32:00"
+  }
+]
