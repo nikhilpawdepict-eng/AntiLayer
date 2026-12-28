@@ -16,6 +16,7 @@ def test_no_labels_reference_in_detectors_or_scoring() -> None:
         REPO_ROOT / "src" / "peers.py",
         REPO_ROOT / "src" / "freeze.py",
         REPO_ROOT / "src" / "replay.py",
+        REPO_ROOT / "src" / "live_check.py",
     ]
     offenders: list[str] = []
     for path in protected_files:

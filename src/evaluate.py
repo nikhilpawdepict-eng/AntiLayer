@@ -67,6 +67,7 @@ except (ImportError, OSError):
 import config
 from src.detectors.base import Detection
 from src.freeze import compute_freeze_metrics
+from src.ml_model import get_feature_importances, train_hybrid_classifier
 from src.scoring import score_accounts
 
 
@@ -96,9 +97,26 @@ def compute_ablation(
     weights: dict[str, float] | None = None,
     params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run leave-one-detector-out scoring ablation and report F1 drop."""
+    """Run leave-one-detector-out rule scoring ablation and report F1 drop."""
+    _ = full_f1_med_plus
     w_base = dict(weights or config.WEIGHTS)
-    cfg = params or config.THRESHOLDS
+    cfg = dict(params or config.THRESHOLDS)
+    cfg["enable_ml_hybrid"] = False
+
+    # Baseline rule-only scores so ablation isolates each detector's contribution cleanly
+    base_rules_df, _, _ = score_accounts(
+        G_agg=G_agg,
+        accounts_df=accounts_df,
+        txns_df=txns_df,
+        detections=detections,
+        weights=w_base,
+        params=cfg,
+    )
+    base_merged = base_rules_df.merge(labels_df, on="account_id", how="inner")
+    yt_base = base_merged["is_fraud"].to_numpy(dtype=int)
+    base_f1_med = float(f1_score(yt_base, base_merged["band"].isin(["Medium", "High"]).to_numpy(dtype=int), zero_division=0))
+    base_f1_high = float(f1_score(yt_base, (base_merged["band"] == "High").to_numpy(dtype=int), zero_division=0))
+
     det_groups: list[tuple[str, set[str]]] = [
         ("cycle", {"cycle"}),
         ("passthrough", {"passthrough"}),
@@ -136,8 +154,9 @@ def compute_ablation(
             {
                 "disabled_signal": label_name,
                 "f1_med_plus": round(f1_med, 4),
-                "f1_drop_med_plus": round(full_f1_med_plus - f1_med, 4),
+                "f1_drop_med_plus": round(base_f1_med - f1_med, 4),
                 "f1_high": round(f1_high, 4),
+                "f1_drop_high": round(base_f1_high - f1_high, 4),
             }
         )
     return rows
@@ -154,6 +173,7 @@ def evaluate_predictions(
     weights: dict[str, float] | None = None,
     params: dict[str, Any] | None = None,
     include_ablation: bool = True,
+    signals_df: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Compute account-level, group-level, hard-negative, baseline, ablation, and stoppable metrics."""
     lbl_file = Path(labels_path) if labels_path else (config.DATA_DIR / "labels.csv")
@@ -291,6 +311,28 @@ def evaluate_predictions(
             params=params,
         )
 
+    ml_comparison: dict[str, Any] = {}
+    if signals_df is not None and not signals_df.empty and {"rule_score", "ml_prob"}.issubset(signals_df.columns):
+        sig_merged = merged.merge(signals_df[["account_id", "rule_score", "ml_prob"]], on="account_id", how="inner")
+        yt_sig = sig_merged["is_fraud"].to_numpy(dtype=int)
+        rules_med_pred = (sig_merged["rule_score"].to_numpy(dtype=float) >= 35.0).astype(int)
+        rules_high_pred = (sig_merged["rule_score"].to_numpy(dtype=float) >= 70.0).astype(int)
+        ml_med_pred = (sig_merged["ml_prob"].to_numpy(dtype=float) >= 0.50).astype(int)
+        ml_high_pred = (sig_merged["ml_prob"].to_numpy(dtype=float) >= 0.70).astype(int)
+        bundle = train_hybrid_classifier(train_seeds=config.ML_TRAIN_SEEDS)
+        ml_comparison = {
+            "model_kind": str(bundle.get("model_kind", "RandomForestClassifier")),
+            "train_seeds": list(bundle.get("train_seeds", list(config.ML_TRAIN_SEEDS))),
+            "train_rows": int(bundle.get("train_rows", 0)),
+            "rules_only_med_plus": _binary_metrics(yt_sig, rules_med_pred),
+            "rules_only_high": _binary_metrics(yt_sig, rules_high_pred),
+            "ml_only_med_plus": _binary_metrics(yt_sig, ml_med_pred),
+            "ml_only_high": _binary_metrics(yt_sig, ml_high_pred),
+            "hybrid_med_plus": acc_med_plus,
+            "hybrid_high": acc_high,
+            "feature_importances": get_feature_importances(bundle)[:10],
+        }
+
     return {
         "note": "Synthetic data; results are optimistic and are not production accuracy.",
         "account_level_high": acc_high,
@@ -301,6 +343,7 @@ def evaluate_predictions(
         "hard_negative_fp": hard_negative_fp,
         "baseline": _binary_metrics(y_true, baseline_preds),
         "ablation": ablation_rows,
+        "ml_comparison": ml_comparison,
         "total_true_fraud_flow_value": total_true_fraud_value,
         "pr_curve": {
             "precision": [round(float(x), 4) for x in prec_curve],
@@ -329,8 +372,10 @@ def run_seed_robustness(
             txns_df["ts_dt"] = pd.to_datetime(txns_df["ts"])
             _, G_agg, _ = build_graphs(accounts_df, txns_df)
             G_multi, G_agg, _ = build_graphs(accounts_df, txns_df)
-            dets = run_all_detectors(G_multi, G_agg, accounts_df, txns_df, config.THRESHOLDS)
-            scores_df, _, _ = score_accounts(G_agg, accounts_df, txns_df, dets)
+            run_cfg = dict(config.THRESHOLDS)
+            run_cfg["devices_path"] = s_dir / "devices.csv"
+            dets = run_all_detectors(G_multi, G_agg, accounts_df, txns_df, run_cfg)
+            scores_df, _, _ = score_accounts(G_agg, accounts_df, txns_df, dets, params=run_cfg)
             m = evaluate_predictions(
                 scores_df,
                 txns_df,

@@ -59,7 +59,7 @@ def test_evaluate_predictions_with_fraud_flows_and_ablation(tmp_path) -> None:
             txn_ids=["T1", "T2", "T3"],
         )
     ]
-    scores_df, _, _ = score_accounts(G_agg, accs, txns, dets, params=config.THRESHOLDS)
+    scores_df, signals_df, _ = score_accounts(G_agg, accs, txns, dets, params=config.THRESHOLDS)
     metrics = evaluate_predictions(
         scores_df,
         txns,
@@ -68,6 +68,7 @@ def test_evaluate_predictions_with_fraud_flows_and_ablation(tmp_path) -> None:
         fraud_flows_path=flows_path,
         G_agg=G_agg,
         accounts_df=accs,
+        signals_df=signals_df,
     )
 
     assert metrics["total_true_fraud_flow_value"] == 57000.0
@@ -75,4 +76,6 @@ def test_evaluate_predictions_with_fraud_flows_and_ablation(tmp_path) -> None:
     assert "true_fraud_remaining_flow" in metrics["stoppable_as_of_curve"][0]
     assert len(metrics["ablation"]) == 7
     cycle_row = next(r for r in metrics["ablation"] if r["disabled_signal"] == "cycle")
+    assert "f1_drop_high" in cycle_row
     assert cycle_row["f1_drop_med_plus"] > 0.0
+    assert "ml_comparison" in metrics and "hybrid_med_plus" in metrics["ml_comparison"]

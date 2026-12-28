@@ -19,9 +19,9 @@ import numpy as np
 import pandas as pd
 
 import config
+from src.datagen.devices import generate_device_footprints
 from src.datagen.fraud import inject_fraud_patterns
 from src.datagen.legit import generate_legit_accounts, generate_legit_transactions
-from src.datagen.stub_helper import save_planted_stub
 
 logger = logging.getLogger(__name__)
 
@@ -166,12 +166,13 @@ def generate_dataset(
     accounts_df = accounts_df[
         ["account_id", "account_type", "created_date", "bank", "city", "kyc_tier", "avg_balance"]
     ]
+    devices_df = generate_device_footprints(rng=rng, accounts_df=accounts_df, labels_df=labels_df)
 
     accounts_df.to_csv(out_path / "accounts.csv", index=False)
     txns_df.to_csv(out_path / "transactions.csv", index=False)
     labels_df.to_csv(out_path / "labels.csv", index=False)
     fraud_flows_df.to_csv(out_path / "fraud_flows.csv", index=False)
-    save_planted_stub(planted_patterns, out_path / ".planted_stub.json")
+    devices_df.to_csv(out_path / "devices.csv", index=False)
 
     return accounts_df, txns_df, labels_df
 

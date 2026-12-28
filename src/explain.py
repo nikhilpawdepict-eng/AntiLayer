@@ -105,11 +105,25 @@ def build_both_sides_explanation(
             f"Member of a tight {c_size}-account Louvain cluster ({by_det['community'].group_id}) "
             f"with {ifr}% internal flow."
         )
+    if "device_footprint" in by_det and len(susp_parts) < 3:
+        ev = by_det["device_footprint"].evidence
+        dev_id = str(ev.get("device_id", "unknown"))
+        n_acc = int(ev.get("shared_accounts", len(by_det["device_footprint"].accounts)))
+        mp = round(float(ev.get("mean_pass_ratio", 0.0)) * 100.0, 1)
+        susp_parts.append(
+            f"Shares device `{dev_id}` across {n_acc} accounts with {mp}% mean onward pass-through."
+        )
 
     if len(susp_parts) == 1:
         pct_in = float(peer_row.get("pct_unique_senders", 50.0))
         tx_day = float(peer_row.get("txns_per_day", 0.0))
-        if signals.get("propagation", 0.0) > 0:
+        ml_prob = float(signals.get("ml_prob", 0.0))
+        if ml_prob >= 0.65:
+            susp_parts.append(
+                f"Inductive graph-ML classifier flagged elevated mule similarity ({ml_prob:.0%}) "
+                f"across neighbourhood flow and velocity metrics ({tx_day:.2f} txns/day)."
+            )
+        elif signals.get("propagation", 0.0) > 0:
             susp_parts.append(
                 f"Connected to a high-risk neighbour (propagated risk {signals['propagation']:.2f}); "
                 f"activity averages {tx_day:.2f} txns/day ({pct_in:.0f}th percentile among {account_type}s)."

@@ -1,31 +1,32 @@
-# AntiLayer — 3-Minute Live Demo Script
+# AntiLayer — 3-Minute Hackathon Pitch & Live Demo Script
 
-> **Notice:** All accounts, transactions, and rupee values shown in AntiLayer are synthetic or flow-based estimates. Risk flags are investigative leads for human analysts, never proof of guilt.
+> **Notice:** All accounts, transactions, devices, and rupee values shown in AntiLayer are synthetic or flow-based estimates. Risk flags are investigative leads for human compliance officers, never proof of guilt.
 
-## 0:00 – 0:30 | 1. Home Overview (`app/Home.py`)
-- Open the dashboard (`streamlit run app/Home.py`) on **Overview**.
-- Point out the top KPI strip: **~2,500 accounts**, **~60,000 transactions**, **19 detected cases** (5 rings, 6 chains, 4 hubs, 4 structuring bursts), and **"Total stoppable value (estimate)"** — rupees plausibly still retained in Medium/High accounts over the last 24h window.
-- Briefly show the **Risk Score Distribution** histogram (Green Low / Amber Medium / Red High) and **Flagged Accounts per Detector**.
+## One-Sentence Pitch
+*"Traditional bank rules check one transaction at a time, so money mules split and bounce funds across accounts in minutes. AntiLayer connects transfers and shared devices into a graph, combines Graph Pattern Detectors + an Inductive AI Classifier while protecting busy merchants and salary employers via Peer Baselines, and ranks who to freeze first in real time."*
 
-## 0:30 – 1:15 | 2. Money Replay of a Layering Chain (`8_Money_Replay.py`)
-- Navigate to **8. Money Replay**.
-- Select a layering chain (e.g., `chain_0001`).
-- Press **▶ Play** (or scrub the step slider) to show rupees moving hop-by-hop in real time with amount labels and node bands lighting up.
-- Point out the **First Alert Marker** vertical red dashed line and running counters (**₹ Moved So Far**, **Accounts Touched**, **Time Since First Hop**): *"We don't just flag after the fact — we show judges the exact moment the detector first triggered and how much moved after."*
+---
 
-## 1:15 – 2:00 | 3. Freeze Priority Simulation (`7_Freeze_Priority.py`)
-- Navigate to **7. Freeze Priority**.
-- Show **Cases Ranked by Stoppable Value** and the **Recommended Freeze Order** table (`freeze_priority = risk_score/100 * stoppable_value`).
-- Scroll to the **Freeze Simulation** panel: pick an intermediate hub/chain account and move the freeze timestamp slider `t`.
-- Highlight the two separate metrics:
-  - **Prevented First-Hop Outflows** (conservative headline number), and
-  - **Downstream Exposure** (explicitly labelled as an upper bound where the same money may be counted at several hops — never added together).
-- Point out the **Cumulative Case Outflow With vs Without Freeze** chart.
+## 0:00 – 0:45 | 1. Command Center & Live Transfer Guard (`app/Home.py`)
+- Show the **4 Executive KPIs** (`2,501` accounts, `~60k` txns, `6` active stoppable cases, `₹11.77 L` stoppable now).
+- Click the 3 **Live Pre-Settlement Transfer Check** presets right at the top:
+  1. **Preset: Mule Syndicate Transfer** -> instantly returns **`BLOCK & ESCALATE`** with shared-device (`DEV_OP_xxx`) + active case evidence.
+  2. **Preset: Structuring Burst** -> catches near-`₹50,000` split transfers.
+  3. **Preset: Legit Retail Payment** -> returns **`ALLOW`** because the receiver is a verified merchant with low forwarding.
+- Point out **Active Cases Ranked by Freeze Priority** and **Account Types & Guard Coverage** (`0%` false alarms on `merchant` and `salary_employer`).
 
-## 2:00 – 2:35 | 4. Account Investigation & Peer Baseline (`3_Account_Investigation.py`)
-- Navigate to **3. Account Investigation** and select a flagged mule hub (or a busy merchant hard negative for contrast).
-- Show the **Risk Gauge**, the **Both-Sides Explanation** (**Why suspicious** with exact counts/rupees/minutes, and **Innocent-explanation check**), and the **Peer Baseline Percentiles** table (*"99th percentile among individuals vs typical among declared merchants"*).
+## 0:45 – 1:35 | 2. Trace & Money Replay (`1_Trace_and_Replay.py`)
+- Open **Trace and Replay** -> **Money Replay** tab.
+- Select a case (e.g. `chain_0001` or `cycle_0001`) and press **Play** to watch rupees move hop by hop with the **First Alert Marker** showing the exact minute detection fired.
+- Switch briefly to **Interactive Network Graph** or **Detected Typology Cases** (`Circular Rings`, `Layering Chains`, `Mule Hubs`, `Structuring`, `Shared Device Syndicates`).
 
-## 2:35 – 3:00 | 5. Honest Evaluation & Live Threshold Sliders (`6_Evaluation.py` & `5_Threshold_Sliders.py`)
-- Navigate to **6. Evaluation**: point out the prominent synthetic-data disclaimer, **Precision/Recall/F1** vs the naive baseline, **Ring-level recall**, **Hard-Negative False Positive Breakdown** (busy merchants, salary employers, bill-splitting, family transfers, large one-offs), **Detector Ablation**, and the **Stoppable Fraud Value Across `as_of` Times** curve.
-- *(Optional if time permits)* Open **5. Threshold Sliders** and show live re-scoring in under 15 seconds.
+## 1:35 – 2:25 | 3. Investigate & Freeze Simulator (`2_Investigate_and_Freeze.py`)
+- Use the **Account Type Filter** (`merchant`, `salary_employer`, `individual`, `new_individual`) or click the 1-click compare buttons:
+  - **Inspect Top Mule** vs. **Inspect Busy Merchant (`ACC00001`)** -> show how a 400-customer shop scores `Low` while a mule scores `High`, backed by **Why suspicious** + **Innocent-explanation check**.
+- Click **Download STR Brief (.txt)** to show regulator-ready case export.
+- Scroll to **Freeze Priority & What-If Simulation** and drag the freeze timestamp `t` slider to show **Prevented First-Hop Outflows** vs. **Downstream Exposure (Upper Bound)** and the With vs. Without Freeze curve.
+
+## 2:25 – 3:00 | 4. Model Benchmarks & Live Tuning (`3_Model_and_Validation.py`)
+- Open **Model and Validation** to answer technical judge questions:
+  - **Naive Baseline vs. Graph Rules vs. Trained RandomForest ML (separate seeds `101, 102`, zero leakage) vs. AntiLayer Hybrid** (`F1 = 0.965` Med+, `0.953` High vs. `0.373` naive baseline).
+  - **Hard-Negative False Positives** (`0%` on merchants, salary employers, and family transfers), **Rule-Detector Ablation**, and **Live Threshold Tuning**.

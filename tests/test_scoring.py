@@ -57,3 +57,36 @@ def test_scoring_corroboration_cap_and_legit_dampeners() -> None:
     assert assign_band(35) == "Medium"
     assert assign_band(70) == "High"
 
+
+def test_low_forward_oneoff_stays_low() -> None:
+    """A large one-off transfer with zero onward forwarding must stay Low."""
+    accounts_df = pd.DataFrame(
+        [
+            {"account_id": "ONEOFF_PAYER", "account_type": "individual"},
+            {"account_id": "ONEOFF_PAYEE", "account_type": "individual"},
+        ]
+    )
+    txns_df = pd.DataFrame(
+        [
+            {
+                "txn_id": "T_BIG",
+                "ts": "2026-12-05T14:00:00",
+                "src": "ONEOFF_PAYER",
+                "dst": "ONEOFF_PAYEE",
+                "amount": 180000.0,
+                "channel": "NEFT",
+                "status": "success",
+            }
+        ]
+    )
+    G_agg = nx.DiGraph()
+    G_agg.add_node("ONEOFF_PAYER", account_type="individual", in_amount=0.0, out_amount=180000.0, unique_in=0, unique_out=1)
+    G_agg.add_node("ONEOFF_PAYEE", account_type="individual", in_amount=180000.0, out_amount=0.0, unique_in=1, unique_out=0)
+
+    scores_df, _, _ = score_accounts(G_agg, accounts_df, txns_df, detections=[])
+    smap = scores_df.set_index("account_id").to_dict("index")
+    assert smap["ONEOFF_PAYER"]["band"] == "Low"
+    assert smap["ONEOFF_PAYEE"]["band"] == "Low"
+    assert smap["ONEOFF_PAYER"]["risk_score"] <= 24
+    assert smap["ONEOFF_PAYEE"]["risk_score"] <= 24
+

@@ -10,6 +10,7 @@ env/
 
 # Generated data and outputs (regenerated via CLI)
 data/*.csv
+data/.planted_stub.json
 outputs/*.csv
 outputs/*.json
 outputs/*.pkl

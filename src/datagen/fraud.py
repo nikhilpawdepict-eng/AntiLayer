@@ -58,21 +58,38 @@ def inject_fraud_patterns(
         pattern: str,
         group_id: str,
         days_old: int = 8,
-        acc_type: str = "new_individual",
+        acc_type: str | None = None,
     ) -> str:
         nonlocal next_idx
         acc_id = f"ACC{next_idx:05d}"
         next_idx += 1
-        created = (window_end - timedelta(days=days_old)).date().isoformat()
+        # Mix ~45% compromised/rented aged full-KYC accounts with new accounts so AI cannot shortcut on age/KYC
+        if acc_type is None:
+            is_compromised_aged = bool(rng.random() < 0.45)
+        else:
+            is_compromised_aged = acc_type != "new_individual"
+
+        if is_compromised_aged:
+            resolved_type = acc_type or "individual"
+            resolved_days = int(rng.integers(120, 720))
+            resolved_kyc = "full"
+            resolved_bal = round(float(rng.uniform(8000, 45000)), 2)
+        else:
+            resolved_type = "new_individual"
+            resolved_days = days_old
+            resolved_kyc = "min"
+            resolved_bal = round(float(rng.uniform(400, 4500)), 2)
+
+        created = (window_end - timedelta(days=resolved_days)).date().isoformat()
         new_accounts.append(
             {
                 "account_id": acc_id,
-                "account_type": acc_type,
+                "account_type": resolved_type,
                 "created_date": created,
                 "bank": str(rng.choice(config.BANKS)),
                 "city": str(rng.choice(config.CITIES)),
-                "kyc_tier": "min",
-                "avg_balance": round(float(rng.uniform(400, 4500)), 2),
+                "kyc_tier": resolved_kyc,
+                "avg_balance": resolved_bal,
             }
         )
         label_rows[acc_id] = {
@@ -120,7 +137,8 @@ def inject_fraud_patterns(
     n_rings = int(cfg.get("n_rings", 5))
     ring_sizes = [4, 5, 3, 6, 5]
     ring_laps_list = [3, 3, 4, 2, 3]
-    ring_end_offsets_days = [2.5, 6.0, 11.0, 16.0, 21.0]
+    # Keep RING_01 ending inside the trailing 24h window with an unforwarded leg so stoppable > 0
+    ring_end_offsets_days = [0.55, 6.0, 11.0, 16.0, 21.0]
 
     for r_idx in range(n_rings):
         ring_id = f"RING_{r_idx + 1:02d}"
@@ -131,16 +149,26 @@ def inject_fraud_patterns(
             for _ in range(r_size)
         ]
 
-        offset_days = min(ring_end_offsets_days[r_idx % len(ring_end_offsets_days)], max(2.0, window_days - 3.0))
-        cur_ts = window_end - timedelta(days=offset_days, hours=int(rng.integers(2, 12)))
+        offset_days = min(ring_end_offsets_days[r_idx % len(ring_end_offsets_days)], max(0.5, window_days - 3.0))
+        cur_ts = window_end - timedelta(days=offset_days, hours=int(rng.integers(2, 8)))
         amt = float(rng.uniform(32000, 78000))
         ring_txn_indices: list[int] = []
 
-        for _lap in range(r_laps):
+        if r_idx == 0 and normal_pool:
+            # Seed deposit into RING_01 entry account inside trailing 24h window
+            seed_sender = str(rng.choice(normal_pool))
+            ring_txn_indices.append(
+                _record_fraud_txn(cur_ts - timedelta(minutes=25), seed_sender, ring_accs[0], round(amt * 1.03, 2), "UPI_P2P", ring_id, "ring")
+            )
+
+        for lap in range(r_laps):
             for hop in range(r_size):
+                # On active RING_01's final hop, leave funds retained in the penultimate account
+                if r_idx == 0 and lap == r_laps - 1 and hop == r_size - 1:
+                    continue
                 src = ring_accs[hop]
                 dst = ring_accs[(hop + 1) % r_size]
-                cur_ts = cur_ts + timedelta(minutes=int(rng.integers(35, 165)))
+                cur_ts = cur_ts + timedelta(minutes=int(rng.integers(25, 90) if r_idx == 0 else rng.integers(35, 165)))
                 if cur_ts > window_end - timedelta(minutes=10):
                     cur_ts = window_end - timedelta(minutes=int(rng.integers(5, 30)))
                 amt = round(amt * float(rng.uniform(0.955, 0.985)), 2)
@@ -170,15 +198,15 @@ def inject_fraud_patterns(
     n_hubs = int(cfg.get("n_mule_hubs", 4))
     hub_sender_counts = [18, 24, 30, 16]
     hub_collector_counts = [2, 2, 3, 2]
-    hub_start_hours_ago = [20, 42, 120, 240]
+    hub_start_hours_ago = [16, 12, 120, 240]
     first_hub_collector: str | None = None
 
     for h_idx in range(n_hubs):
         hub_id = f"HUB_{h_idx + 1:02d}"
-        hub_acc = _add_fraud_account("mule_hub", hub_id, days_old=int(rng.integers(4, 10)), acc_type="new_individual")
+        hub_acc = _add_fraud_account("mule_hub", hub_id, days_old=int(rng.integers(4, 10)), acc_type="new_individual" if h_idx == 0 else None)
         n_coll = hub_collector_counts[h_idx % len(hub_collector_counts)]
         collectors = [
-            _add_fraud_account("mule_hub", hub_id, days_old=int(rng.integers(6, 18)), acc_type="new_individual")
+            _add_fraud_account("mule_hub", hub_id, days_old=int(rng.integers(6, 18)))
             for _ in range(n_coll)
         ]
         if h_idx == 0 and collectors:
@@ -236,7 +264,7 @@ def inject_fraud_patterns(
     # ------------------------------------------------------------------
     n_chains = int(cfg.get("n_layering_chains", 6))
     chain_lengths = [5, 6, 6, 7, 5, 6]
-    chain_hours_ago = [14, 38, 84, 150, 220, 310]
+    chain_hours_ago = [14, 10, 84, 150, 220, 310]
 
     for c_idx in range(n_chains):
         chain_id = f"CHAIN_{c_idx + 1:02d}"
@@ -266,6 +294,20 @@ def inject_fraud_patterns(
             start_h_clamped = min(start_h, (window_days - 1) * 24)
             cur_ts = window_end - timedelta(hours=start_h_clamped)
             amt = float(rng.uniform(68000, 135000)) if burst_idx == 0 else float(rng.uniform(52000, 96000))
+
+            if c_idx in (0, 1) and burst_idx == 1 and normal_pool:
+                # Seed deposit into chain origin so stoppable value reflects active chain liquidity
+                chain_txn_indices.append(
+                    _record_fraud_txn(
+                        cur_ts - timedelta(minutes=10),
+                        str(rng.choice(normal_pool)),
+                        chain_accs[0],
+                        round(amt * 1.03, 2),
+                        "IMPS",
+                        chain_id,
+                        "layering",
+                    )
+                )
 
             for hop in range(c_len - 1):
                 cur_ts = min(window_end - timedelta(minutes=5), cur_ts + timedelta(minutes=int(rng.integers(4, 22))))
@@ -308,7 +350,8 @@ def inject_fraud_patterns(
     n_struct = int(cfg.get("n_structuring", 4))
     struct_txn_counts = [10, 12, 14, 9]
     struct_recip_counts = [7, 8, 9, 6]
-    struct_days_ago = [3, 7, 13, 19]
+    # Keep STRUCT_01 inside the trailing 24h window with partial consolidation so stoppable > 0
+    struct_hours_ago = [16, 168, 312, 456]
     thresh = float(config.THRESHOLDS["struct_threshold"])
 
     for s_idx in range(n_struct):
@@ -322,14 +365,21 @@ def inject_fraud_patterns(
         consolidator = _add_fraud_account("structuring", struct_id, days_old=int(rng.integers(10, 30)))
 
         n_splits = struct_txn_counts[s_idx % len(struct_txn_counts)]
-        d_ago = min(struct_days_ago[s_idx % len(struct_days_ago)], max(2, window_days - 3))
-        start_ts = window_end - timedelta(days=d_ago, hours=6)
+        h_ago = min(struct_hours_ago[s_idx % len(struct_hours_ago)], max(12, (window_days - 3) * 24))
+        start_ts = window_end - timedelta(hours=h_ago)
         base_amt = float(rng.uniform(thresh * 0.93, thresh * 0.985))  # e.g. ₹46,500 - ₹49,250
         struct_txn_indices: list[int] = []
         recip_totals: dict[str, float] = {r: 0.0 for r in recips}
 
+        if s_idx == 0 and normal_pool:
+            total_seed = round(n_splits * base_amt * 1.04, 2)
+            struct_txn_indices.append(
+                _record_fraud_txn(start_ts - timedelta(minutes=20), str(rng.choice(normal_pool)), source_acc, total_seed, "IMPS", struct_id, "structuring")
+            )
+
+        step_min = 42 if s_idx == 0 else 108
         for k in range(n_splits):
-            ts = start_ts + timedelta(minutes=int(k * 108 + rng.integers(6, 55)))
+            ts = start_ts + timedelta(minutes=int(k * step_min + rng.integers(4, 25)))
             if ts > window_end - timedelta(hours=3):
                 ts = window_end - timedelta(hours=3, minutes=k * 5)
             amt = round(min(thresh - 150.0, max(thresh * 0.91, base_amt + float(rng.uniform(-450, 450)))), 2)
@@ -340,11 +390,14 @@ def inject_fraud_patterns(
             )
 
         # Consolidation leg from recipients to single consolidator within 1-4 hours
-        consol_base = start_ts + timedelta(hours=n_splits * 1.8 + 2.0)
+        consol_base = start_ts + timedelta(hours=(n_splits * step_min) / 60.0 + 1.0)
         for r_i, recip in enumerate(recips):
             if recip_totals[recip] <= 0:
                 continue
-            c_ts = min(window_end - timedelta(minutes=15), consol_base + timedelta(minutes=r_i * 18))
+            # Leave last 2 recipients un-consolidated on STRUCT_01 so stoppable rupees remain
+            if s_idx == 0 and r_i >= len(recips) - 2:
+                continue
+            c_ts = min(window_end - timedelta(minutes=15), consol_base + timedelta(minutes=r_i * 15))
             c_amt = round(recip_totals[recip] * float(rng.uniform(0.93, 0.97)), 2)
             struct_txn_indices.append(
                 _record_fraud_txn(c_ts, recip, consolidator, c_amt, "IMPS", struct_id, "structuring")

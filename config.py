@@ -14,6 +14,9 @@ DOCS_DIR: Path = BASE_DIR / "docs"
 # Global determinism seed
 SEED: int = 42
 
+# Separate synthetic seeds used strictly to train the inductive ML classifier (never evaluated on)
+ML_TRAIN_SEEDS: tuple[int, ...] = (101, 102)
+
 # Scoring weights from SPEC_ADDENDUM.md Section E (must sum to 1.00)
 WEIGHTS: dict[str, float] = {
     "cycle": 0.18,
@@ -83,6 +86,8 @@ THRESHOLDS: dict[str, float | int] = {
     "prop_cap": 0.30,
     # Scoring corroboration & dampeners (Spec 8)
     "score_normaliser": 0.35,
+    "ml_blend_weight": 0.20,
+    "ml_surface_prob_threshold": 0.75,
     "corroboration_cap": 49,
     "corroboration_strong_threshold": 0.90,
     "corroboration_weak_cutoff": 0.60,

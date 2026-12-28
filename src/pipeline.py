@@ -53,7 +53,8 @@ def run_pipeline(
     out_path = Path(outputs_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
-    cfg = params or config.THRESHOLDS
+    cfg = dict(params or config.THRESHOLDS)
+    cfg.setdefault("devices_path", data_path / "devices.csv")
     w = weights or config.WEIGHTS
 
     accounts_df, txns_df = load_csvs(data_path)
@@ -102,6 +103,7 @@ def run_pipeline(
             accounts_df=accounts_df,
             weights=w,
             params=cfg,
+            signals_df=signals_df,
         )
         save_metrics(metrics, out_path / "metrics.json")
 
